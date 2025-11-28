@@ -1,0 +1,229 @@
+## Lab: Spatial data 2: Working with OBA data (Student Version)
+
+
+**Conservation/ecology Topics** 
+
+- Species distributions 
+
+**Computational Topics**
+-  Convert a data frame to a spatial object.
+-  Plot multiple spatial layers.
+
+```{r load-libraries-lab, echo=FALSE, results="hide", message=FALSE, warning=FALSE}
+library(terra)
+library(ggplot2)
+library(dplyr)
+library(sf)
+library(ggspatial)
+```
+
+**Lab part 1: Oregon bee atlas data exploration** 
+
+- 1a. Import the OBA data. (remember it's in the main data folder of the book and not in the labs folder, so you have to move back a folder)
+```{r}
+oba <- read.csv("../Bi410L/ds-environ-main/data/OBA_2018-2024.csv")
+
+```
+
+- 1b. Find the columns related to genus and species and paste them together (with a space between) using the function paste(). Name the new column GenusSpecies.
+```{r}
+# head(oba)
+
+oba$GenusSpecies <- paste(oba$genus, oba$specificEpithet)
+
+
+```
+
+- 1c. Use `sort()` and `unique()` to print the unique values of GenusSpecies in alphabetical order.  How many species are there? 
+
+```{r}
+sort(unique(oba$GenusSpecies))
+length(unique(oba$GenusSpecies))
+
+#587 species 
+```
+
+Some specimens are not identified to species, only genus. How is this reflected in the data? 
+If specificEpithet is blank, then in the combined GenusSpecies column, there will be a blank after the genus name for that specimen.
+
+- 1d. So many bees, so little time. Count up the occurrences of each bee species, and subset the data to bees that have been seen at least two times. 
+You can use the tidyverse or any other functions in R that you like. How many "species" are there? 
+
+```{r}
+species_count <- oba %>%
+  count(GenusSpecies, name = "n")
+
+species_2plus <- species_count %>%
+  filter(n >=2 )
+
+nrow(species_2plus)
+
+species_2plus
+
+#there are 531 species.
+```
+
+- 1e. Google a few bee names (that have been seen > 2 times) and find one with an a look that resonates with you.
+
+What is the name of your bee? Bombus vosnesenskii
+
+Import the photos into Rmarkdown below (hint: googling bee name "discover life" or "inat" can often get you a photo. Many bees will no have any photos :(  use the format ![](fig/***.png){alt='My spirt bee: ****'}
+
+![](../Bi410L/Bombus-vosnesenkii-2.jpg){alt='My spirt bee: Bombus Vosnesenskii'}
+![](../Bi410L/original.jpeg){alt='My spirt bee: Bombus Vosnesenskii'}
+
+
+**Lab part 2: Plotting the distribution of your spirit bee.** 
+
+How that have chosen your spirit bee, we would like to plot it's distribution. What is the crs of the data? Annoyingly it is not described anywhere in the spreadsheet (always list your crs in your data) but it is the same as what inat uses because all bees have a georeferenced plant host. If the data is in lat long, it is "unprojected" so only a datum will be listed. 
+DATUM: WGS84, unprojected lat long. EPSG code: 4326. 
+
+
+```{r}
+crs("EPSG:4326")
+```
+
+- 2a. Extract the X and Y locations for your species only from the data and create a spatial object. Don't forget to set the CRS! 
+Hint 1: consider what other data you would like to keep as attributes, for example what flower they were foraging on. Hint 2: Remember the lat is y and long is x. 
+Hint 3: You may want to rename the column names you can use, `colnames()` or `rename()` from dplyr and reassign the names. This is only if you don't love the names they already have. 
+
+```{r}
+
+bombus_rows <- oba %>%
+  filter(GenusSpecies == "Bombus vosnesenskii") %>%
+  filter(!is.na(decimalLongitude) & !is.na(decimalLatitude))
+         
+bombus_sf <- st_as_sf(bombus_rows, coords = c("decimalLongitude", "decimalLatitude"), crs=4326)
+
+# head(bombus_rows)
+# unique(oba$GenusSpecies[grepl("Bombus", oba$GenusSpecies)])
+# colnames(bombus_rows)
+```
+
+- 2b. Plot your exciting bee data!
+
+```{r plot-data-points-lab}
+ggplot()+
+  geom_sf(data = bombus_sf, color = "blue")
+```
+
+Not so exciting without some kind of background... 
+
+Luckily we can download basemaps into R using the map_data function in ggplot (among many others). There is an example for retrieving the Oregon county polygons. 
+
+```{r plot-or}
+or <- map_data("county", "oregon") %>% 
+  select(lon = long, lat, group, id = subregion)
+
+```
+
+- 2c. Add your species's points to your choice or an Oregon basemap. 
+
+```{r plot-data-points-basemap-lab}
+
+ggplot() +
+  geom_polygon(data = or,
+               aes(x = lon, y = lat, group = group),
+               fill = NA, color = "black") +
+  geom_sf(data = bombus_sf, color = "blue")
+
+```
+
+**Lab part 3: Cartography**
+
+- 3a. Here is your moment to explore your cartographic skills. 
+
+1. Add the ecoregion shape file (in data/OR-ecoregions) and tweek the Oregon map in anyway that is useful/visually appealing. You may need to crop that layer to the extent of your species's distribution if it is only in a few ecoregions. 
+2. Color your points according to some data attribute and add a legend (month collected, county, collector, associated plant, whatever you think is interesting). You may need to circle back to 2.1 to save additional attributes when you converted the dataframe to a spatial object. 
+3. Fine-tune your map: add a title, make sure the legend label makes sense, add a scale bar (google "add scale bar map ggplot" and choose your favorite package). All maps must always have a scale bar. You can add a N arrow as well, though some cartographers argue that is only necessary if N isn't at the top of the map.
+4. Write a figure caption for your map explaining any interesting trends you see. 
+5. Export your cropped layer to a .shp so you can use it again for your final project.
+
+```{r plot-creative-lab}
+ecoregion_map <- st_read(
+  "../Bi410L/ds-environ-main/labs/data/OR-ecoregions/Ecoregions_OregonConservationStrategy.shp")
+ecoregion_map <- st_transform(ecoregion_map, crs = crs(bombus_sf))
+
+ggplot() +
+  geom_sf(data = ecoregion_map, fill = NA, aes(color = "Ecoregions"))+
+  geom_polygon(data = or,
+               aes(x = lon, y = lat, group = group),
+               fill = NA, color = "black") +
+  geom_sf(data = bombus_sf, aes(color = "Bombus observations"))+
+  annotation_north_arrow(
+    location = "tr",
+    which_north = "true", 
+    text_size = 6, line_width = 0.4, height = unit(0.6, "cm"), width  = unit(0.6, "cm"))+
+  annotation_scale(style = "bar") +
+  labs(title = "Bombus vosnesenskii observations",
+       caption = "Most of the Bombus vosnesenskii bees are located in the west (near the coastal regions) of Oregon. The species are scattered in the western half of Oregon with a line of bombus observations going down the west coast of Oregon. Large clusters of this species exist in the Willamette Valley and the southwestern part of Oregon")
+```
+
+
+```{r plot-creative-lab}
+st_write(bombus_sf, "../Bi410L/ds-environ-main/data/bombus_vosnesenskii_points.shp")
+```
+
+We are looking forward to seeing the maps you create! 
+
+**Lab part 4: Spatial summary statistics**
+ For your final projects, you will likely need to come up with summary statistics that describes the areas around where bees are captured. 
+
+- 4a. Using the distribution of your chosen bee and the a raster spatial layer from [Oregon Geohub](https://geohub.oregon.gov/), extract a meaningful summary statistics from your spatial layer within a buffer of 500, 750 1000 m.
+
+- 4b. Create a plot that illustrates this summary data (box plot, barplot, scatter plot, historgram). 
+
+- 4c. Create a map of your cropped spatial data.
+
+```{r}
+library(terra)
+
+bees <- st_read("../Bi410L/ds-environ-main/data/bombus_vosnesenskii_points.shp")
+
+preci <- rast("../Bi410L/OR_PRISM_ppt_30yr_normal_800m_annual/or_ppt_800m")
+
+
+bees_proj <- st_transform(bees, crs(preci))
+
+buffer500 <- extract(x=preci,
+                     y=st_buffer(bees_proj, dist = 500),
+                     fun = mean)
+
+buffer750 <- extract(x=preci,
+                     y=st_buffer(bees_proj, dist = 750),
+                     fun = mean)
+
+buffer1000 <- extract(x=preci,
+                      y=st_buffer(bees_proj, dist = 1000),
+                      fun=mean)
+```
+
+
+```{r}
+
+ggplot(buffer500, aes(x = Band_1)) +
+  geom_histogram(binwidth = 100, fill = "skyblue", color = "black")+
+  labs(title = "Precipitation distribution at 500 m buffer")
+
+ggplot(buffer750, aes(x = Band_1)) +
+  geom_histogram(binwidth = 100, fill = "lightgreen", color = "black") +
+  labs(title = "Precipitation distribution at 750 m buffer")
+
+ggplot(buffer1000, aes(x = Band_1)) +
+  geom_histogram(binwidth = 100, fill = "orange", color = "black") +
+  labs(title = "Precipitation distribution at 1000 m buffer")
+```
+
+
+```{r}
+preci_df <- as.data.frame(preci, xy = TRUE, na.rm = TRUE)
+
+
+ggplot() +
+  geom_raster(data = preci_df, aes(x = x, y = y, fill = Band_1)) +
+  geom_sf(data = bees_proj, color = "red", size = 1) +
+  ggtitle("Bees with Precipation ") 
+
+```
+
+
